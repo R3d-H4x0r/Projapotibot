@@ -25,10 +25,10 @@ from aiogram.exceptions import TelegramConflictError
 # ==========================================
 # ⚙️ কনফিগারেশন
 # ==========================================
-BOT_TOKEN = "8885404913:AAHd6zU_w2jLIQp6Gfg4uwkzIF6GsjXaq6g"
-BOT_USERNAME = "YourBotUsername" # ⚠️ এখানে আপনার বটের ইউজারনেম দিন (যেমন: Zarifa_bot)
-ADMIN_IDS = [8272050428, 5552260958]  
-MONGO_URI = "mongodb+srv://zarifaisrat:zarifa69@zarifa.etlbzwr.mongodb.net/?appName=Zarifa"
+BOT_TOKEN = "8805020168:AAFAnEamsEZMFbcZoGr1LmIy-kjKrLDnPk4"
+BOT_USERNAME = "CallZerin_bot" # ⚠️ @ চিহ্ন ছাড়া বটের ইউজারনেম
+ADMIN_IDS = [8272050428, 8618612642, 8583666842]  
+MONGO_URI = "mongodb+srv://projapoti_admin:zerin69@cluster0.xdcd4ck.mongodb.net/?appName=Cluster0"
 
 WELCOME_IMAGE_URL = "https://graph.org/file/40a02a153ab47ab3e2599-0245f251da6f714be1.jpg"
 
@@ -36,15 +36,15 @@ WELCOME_IMAGE_URL = "https://graph.org/file/40a02a153ab47ab3e2599-0245f251da6f71
 # 🗄️ ডাটাবেস ও ফ্লাস্ক সেটআপ
 # ==========================================
 db_client = AsyncIOMotorClient(MONGO_URI)
-db = db_client["ZarifaWorld"]
+db = db_client["ZerinWorld"] # ডাটাবেজের নাম পরিবর্তন করা হয়েছে
 users_col = db["users"]
 msgs_col = db["messages"]
-groups_col = db["groups"] # নতুন: গ্রুপের ডাটাবেস
+groups_col = db["groups"] # গ্রুপের ডাটাবেস
 
 app = Flask(__name__)
 @app.route('/')
 def home():
-    return "🚀 Zarifa Proxy Support Bot is Running 24/7!"
+    return "🚀 ✿ 𝐙 𝐄 𝐑 𝐈 𝐍  ✿ Proxy Support Bot is Running 24/7!"
 
 def run_server():
     port = int(os.environ.get("PORT", 8080))
@@ -104,7 +104,7 @@ async def start_command(message: types.Message):
             "username": user.username,
             "joined_at": datetime.now(),
             "is_banned": False,
-            "added_groups": 0 # গ্রুপ কাউন্টার
+            "added_groups": 0 
         })
         for admin_id in ADMIN_IDS:
             try:
@@ -114,13 +114,13 @@ async def start_command(message: types.Message):
     if existing_user and existing_user.get("is_banned"): return
 
     welcome_text = (
-        "✨ <b>Welcome To Zarifa Israt World</b> ✨\n"
+        "✨ <b>Welcome To ✿ 𝐙 𝐄 𝐑 𝐈 𝐍  ✿ World</b> ✨\n"
         "<i>“আপনার ভিতরে লুকিয়ে থাকা ফ্যান্টাসি এক্সপ্লোর করুন আমার সাথে”</i> 🦋\n\n"
         "📌 <b>সার্ভিস সম্পর্কিত গুরুত্বপূর্ণ নিয়মাবলী:</b>\n\n"
-        "💙 <b>পেইড সার্ভিস:</b> আমি শুধুমাত্র পেইড সার্ভিস দেই। ফ্রি সার্ভিস বা ফালতু কথা বলতে ইনবক্সে আসবেন না। පেমেন্ট ছাড়া কোনো সার্ভিস বা ডেমো দেয়া হয় না। 💵🔓\n"
+        "💙 <b>পেইড সার্ভিস:</b> আমি শুধুমাত্র পেইড সার্ভিস দেই। ফ্রি সার্ভিস বা ফালতু কথা বলতে ইনবক্সে আসবেন না। পেমেন্ট ছাড়া কোনো সার্ভিস বা ডেমো দেয়া হয় না। 💵🔓\n"
         "💙 <b>ফেস পলিসি:</b> আমি ফেস দেখিয়ে কাজ করি না। এখানে আপনার এবং আমার গোপনীয়তা সম্পূর্ণভাবে রক্ষা করা হয়! 🟡\n"
         "💙 <b>ভার্চুয়াল সার্ভিস:</b> আমি কোনো রিয়াল সার্ভিস দেই না, এটি শুধুমাত্র ভার্চুয়াল এনজয়মেন্ট। 😶‍🌫️😙\n\n"
-        "📩 শুধুমাত্র সিরিয়াস হলে তবেই ইনবক্স করুন, অযথা ফালতু সময় নষ্ট করবেন না।\n"
+        "📩 শুধুমাত্র সিরিয়াস হলে তবেই ইনবক্স করুন, অযথা ফালতু সময় নষ্ট করবেন পণ্ডিতি করবেন না।\n"
         "⭐️ ধন্যবাদ! 🌺 🌸"
     )
     
@@ -198,7 +198,7 @@ async def random_group_broadcast():
         "লেসবিয়ান কেউ আছো 👩‍❤️‍💋‍👩"
     ]
     while True:
-        await asyncio.sleep(3600) # প্রতি ১ ঘন্টা পর পর র‍্যান্ডম মেসেজ (আপনার ইচ্ছেমতো সময় বদলাতে পারেন)
+        await asyncio.sleep(3600) # প্রতি ১ ঘন্টা পর পর র‍্যান্ডম মেসেজ
         all_groups = await groups_col.find({}).to_list(length=None)
         for group in all_groups:
             try:
@@ -322,7 +322,7 @@ async def user_message_handler(message: types.Message, state: FSMContext):
         await message.answer("💬 আমাকে এখানে মেসেজ করুন, আমি রিপ্লাই দিচ্ছি। 💋")
         return
     elif text in ["hi", "hello", "hey"]:
-        await message.answer("💖 হ্যালো! আমি Zarifa Israt. তুমি কেমন আছো বেবি? 🦋")
+        await message.answer("💖 হ্যালো! আমি ✿ 𝐙 𝐄 𝐑 𝐈 𝐍  ✿. তুমি কেমন আছো বেবি? 🦋")
         return
     elif text in ["kemon aso", "kemon aso?", "কেমন আছো"]:
         await message.answer("✨ আমি অনেক ভালো আছি! তুমি কেমন আছো? 💋")
