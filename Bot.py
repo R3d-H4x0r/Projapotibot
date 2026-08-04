@@ -28,7 +28,7 @@ from aiogram.exceptions import TelegramConflictError
 BOT_TOKEN = "8805020168:AAFAnEamsEZMFbcZoGr1LmIy-kjKrLDnPk4"
 BOT_USERNAME = "CallZerin_bot" # ⚠️ @ চিহ্ন ছাড়া বটের ইউজারনেম
 ADMIN_IDS = [8272050428, 8618612642, 8583666842]  
-MONGO_URI = "mongodb+srv://zerin_admin:zerin69@cluster0.xdcd4ck.mongodb.net/?appName=Cluster"
+MONGO_URI = "mongodb+srv://zerin_admin:zerin69@cluster0.xdcd4ck.mongodb.net/?appName=Cluster0"
 
 WELCOME_IMAGE_URL = "https://graph.org/file/40a02a153ab47ab3e2599-0245f251da6f714be1.jpg"
 
