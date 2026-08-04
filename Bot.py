@@ -1,257 +1,365 @@
 import asyncio
-from pyrogram import Client, filters
-from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery
+import logging
+import csv
+import os
+import time
+import random
+from datetime import datetime
+from threading import Thread
+
+import aiohttp
+from flask import Flask
+from aiogram import Bot, Dispatcher, F, types
+from aiogram.filters import CommandStart, Command, ChatMemberUpdatedFilter, IS_MEMBER, IS_NOT_MEMBER, ADMINISTRATOR
+from aiogram.types import (
+    ReplyKeyboardMarkup, KeyboardButton,
+    InlineKeyboardMarkup, InlineKeyboardButton, FSInputFile, ChatMemberUpdated
+)
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.enums import ParseMode
+from aiogram.client.default import DefaultBotProperties
 from motor.motor_asyncio import AsyncIOMotorClient
+from aiogram.exceptions import TelegramConflictError
 
 # ==========================================
-# ১. ক্রেডেনশিয়ালস এবং কনফিগারেশন
+# ⚙️ কনফিগারেশন
 # ==========================================
-API_ID = 38733071
-API_HASH = "9e4cb9c28ffe9c07d77c05ebe02b2ca5"
-BOT_TOKEN = "8802637285:AAGPayeuyhxBFEH8CzwqRVI1G768SBUqE60"
+BOT_TOKEN = "8885404913:AAHd6zU_w2jLIQp6Gfg4uwkzIF6GsjXaq6g"
+BOT_USERNAME = "YourBotUsername" # ⚠️ এখানে আপনার বটের ইউজারনেম দিন (যেমন: Zarifa_bot)
+ADMIN_IDS = [8272050428, 5552260958]  
+MONGO_URI = "mongodb+srv://zarifaisrat:zarifa69@zarifa.etlbzwr.mongodb.net/?appName=Zarifa"
 
-# বটের ৩ জন অ্যাডমিন আইডি
-ADMIN_IDS = [8869219008, 8291108314, 8272050428]
+WELCOME_IMAGE_URL = "https://graph.org/file/40a02a153ab47ab3e2599-0245f251da6f714be1.jpg"
 
-MONGO_URI = "mongodb+srv://projapoti_admin:Projapoti1@cluster0.xdcd4ck.mongodb.net/?appName=Cluster0"
-
-# MongoDB সেটআপ
+# ==========================================
+# 🗄️ ডাটাবেস ও ফ্লাস্ক সেটআপ
+# ==========================================
 db_client = AsyncIOMotorClient(MONGO_URI)
-db = db_client["queen_projapoti_db"]
-members_col = db["group_members"]
-buttons_col = db["buttons"]
-config_col = db["config"]
+db = db_client["ZarifaWorld"]
+users_col = db["users"]
+msgs_col = db["messages"]
+groups_col = db["groups"] # নতুন: গ্রুপের ডাটাবেস
 
-app = Client("queen_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
+app = Flask(__name__)
+@app.route('/')
+def home():
+    return "🚀 Zarifa Proxy Support Bot is Running 24/7!"
 
-# ==========================================
-# ২. গ্রুপ লিস্ট এবং লজিক ফিল্টার
-# ==========================================
-# শুধু এই ৬টি গ্রুপে লুপ, ওয়েলকাম এবং মেনশন কাজ করবে
-ACTIVE_GROUP_IDS = [-1003628308355, -1003830226952, -1003771108723, -1003752042042, -1003632495992, -1002950867312]
+def run_server():
+    port = int(os.environ.get("PORT", 8080))
+    app.run(host="0.0.0.0", port=port)
 
-# ডিফল্ট ৮টি গ্রুপ (ইনবক্স বাটনের জন্য)
-DEFAULT_GROUPS = [
-    {"name": "Bangladeshi GAY", "url": "https://t.me/+8tjqRErPds5mOTZl"},
-    {"name": "Gay Voice Off Bangladesh", "url": "https://t.me/+sFKJ7gtbcIo0MDA9"},
-    {"name": "Dhaka Gay Comm unity", "url": "https://t.me/dhaka_community"},
-    {"name": "Gay Video Call Adda", "url": "https://t.me/+SLVwEktnWR5hMGM1"},
-    {"name": "Queen Projapoti_Federation", "url": "https://t.me/BangladeshiGayFriends"},
-    {"name": "Rajshahi City Group", "url": "https://t.me/+lw8ah99Er5MxZTg1"},
-    {"name": "Hot Couple & Bull", "url": "https://t.me/+Bp6LPINNOjM3ZDBl"},
-    {"name": "Orgy / গ্যাংব্যাং House", "url": "https://t.me/+MLQLo5pViGI2NjBl"}
-]
-
-# আপনার দেওয়া GIF এর ডিরেক্ট লিংক
-GIF_URL = "https://graph.org/file/9167b02374ced565c8375-a3ee659aa8e21277c1.mp4"
+async def keep_awake():
+    port = os.environ.get("PORT", 8080)
+    url = f"http://127.0.0.1:{port}/"
+    while True:
+        await asyncio.sleep(600)  
+        try:
+            async with aiohttp.ClientSession() as session:
+                await session.get(url)
+        except Exception as e:
+            logging.error(f"Keep-awake ping failed: {e}")
 
 # ==========================================
-# হেল্পার ফাংশন: ডাটাবেস থেকে বাটন তৈরি
+# 🤖 বট এবং ডিসপ্যাচার সেটআপ
 # ==========================================
-async def get_dynamic_buttons():
-    groups = await buttons_col.find().to_list(length=100)
-    buttons = []
-    for i in range(0, len(groups), 2):
-        row = [InlineKeyboardButton(groups[i]["name"], url=groups[i]["url"])]
-        if i + 1 < len(groups):
-            row.append(InlineKeyboardButton(groups[i+1]["name"], url=groups[i+1]["url"]))
-        buttons.append(row)
-    return buttons
+bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+dp = Dispatcher()
+
+class AdminStates(StatesGroup):
+    waiting_for_broadcast = State()
+
+user_msg_times = {}
+
+def main_keyboard():
+    kb = [
+        [KeyboardButton(text="💎 Our Services"), KeyboardButton(text="📞 Contact Admin")]
+    ]
+    return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True)
+
+def admin_dashboard_keyboard():
+    kb = [
+        [InlineKeyboardButton(text="📊 Total Users", callback_data="admin_stats")],
+        [InlineKeyboardButton(text="📢 Broadcast", callback_data="admin_broadcast")],
+        [InlineKeyboardButton(text="💾 Backup Users (CSV)", callback_data="admin_backup")]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=kb)
 
 # ==========================================
-# ৩. ইনবক্স (PM) কমান্ড
+# ১. স্টার্ট কমান্ড এবং পিন মেসেজ
 # ==========================================
-@app.on_message(filters.command("start") & filters.private)
-async def start_command(client, message):
-    keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("সব গ্রুপে এড হতে ক্লিক করুন", callback_data="show_all_groups")]
-    ])
-    await message.reply_animation(
-        animation=GIF_URL,
-        caption="✨ **Welcome To Queen Projapoti World!** ✨\n\nভরপুর বিনোদন, জমজমাট আড্ডা এবং এক্সক্লুসিভ ভিডিও চ্যানেলগুলোর এক্সেস এখন একটি মাত্র বটেই!\n\nনিচের বাটনে ক্লিক করে আমাদের সকল গ্রুপের এক্সেস নিন।",
-        reply_markup=keyboard
-    )
-
-@app.on_callback_query(filters.regex("show_all_groups"))
-async def show_all_groups_callback(client, callback_query: CallbackQuery):
-    group_buttons = await get_dynamic_buttons()
-    bot_info = await app.get_me()
-    share_url = f"https://t.me/share/url?url=https://t.me/{bot_info.username}?start=unlock&text=এক্সক্লুসিভ%20ভিডিও%20দেখতে%20বটটি%20ট্রাই%20করো!"
-    group_buttons.append([InlineKeyboardButton("🔓 মিডিয়া আনলক করতে শেয়ার করুন", url=share_url)])
-    
-    reply_markup = InlineKeyboardMarkup(group_buttons)
-    await callback_query.message.edit_text(
-        "👇 **আমাদের সকল গ্রুপ এবং চ্যানেলের লিস্ট নিচে দেওয়া হলো:**\nসবগুলোতে জয়েন করুন এবং মিডিয়া আনলক করতে শেয়ার করুন!",
-        reply_markup=reply_markup
-    )
-
-# ==========================================
-# ৪. অটো ডিলিট ওয়েলকাম মেসেজ (১-৬ নম্বর গ্রুপে)
-# ==========================================
-async def auto_delete_message(chat_id, message_id, delay):
-    await asyncio.sleep(delay)
-    try:
-        await app.delete_messages(chat_id, message_id)
-    except Exception:
-        pass
-
-@app.on_message(filters.new_chat_members)
-async def welcome_new_members(client, message):
-    if message.chat.id not in ACTIVE_GROUP_IDS:
+@dp.message(CommandStart())
+async def start_command(message: types.Message):
+    if message.chat.type != "private":
         return
 
-    for member in message.new_chat_members:
-        await members_col.update_one(
-            {"chat_id": message.chat.id, "user_id": member.id},
-            {"$set": {"mention": member.mention}},
-            upsert=True
-        )
-        
-        welcome_text = (
-            f"✨ Hello {member.mention},\n"
-            f"🦋 **Royal Welcome To Projapoti Federation!** 👑\n\n"
-            f"আমাদের পরিবারে যুক্ত হওয়ার জন্য অসংখ্য ধন্যবাদ। আমরা চাই সবাই মিলেমিশে আনন্দ ও আড্ডায় সময় কাটাই。\n\n"
-            f"📌 **বিশেষ সতর্কতা:**\n"
-            f"🔸 গ্রুপে কোনো প্রকার লিংক শেয়ার বা স্প্যাম করা সম্পূর্ণ নিষেধ。\n"
-            f"🔸 গ্রুপের সকল রুলস কঠোরভাবে মেনে চলতে হবে, রুলস ভঙ্গ করলে অ্যাকশন নেওয়া হবে。\n\n"
-            f"সুন্দর আড্ডা হোক! 👇 নিচের বাটনগুলোতে ক্লিক করে আমাদের অন্যান্য চ্যানেল ঘুরে দেখতে পারেন।"
-        )
-        group_buttons = await get_dynamic_buttons()
-        reply_markup = InlineKeyboardMarkup(group_buttons)
-        
-        try:
-            sent_msg = await message.reply_animation(
-                animation=GIF_URL,
-                caption=welcome_text,
-                reply_markup=reply_markup
-            )
-            # ৩ মিনিট (১৮০ সেকেন্ড) পর অটো ডিলিট
-            asyncio.create_task(auto_delete_message(message.chat.id, sent_msg.id, 180))
-        except Exception as e:
-            print(f"Welcome Message Error: {e}")
-
-# ==========================================
-# ৫. প্যাসিভ ডাটা স্ক্র্যাপিং (১-৬ নম্বর গ্রুপে)
-# ==========================================
-@app.on_message(filters.group & ~filters.bot, group=1)
-async def passive_member_scraper(client, message):
-    if message.chat.id in ACTIVE_GROUP_IDS and message.from_user:
-        await members_col.update_one(
-            {"chat_id": message.chat.id, "user_id": message.from_user.id},
-            {"$set": {"mention": message.from_user.mention}},
-            upsert=True
-        )
-
-# ==========================================
-# ৬. স্মার্ট ম্যানশন সিস্টেম (/all) - শুধুমাত্র অ্যাডমিনদের জন্য
-# ==========================================
-@app.on_message(filters.command("all") & filters.group & filters.user(ADMIN_IDS))
-async def tag_all_members(client, message):
-    if message.chat.id not in ACTIVE_GROUP_IDS:
-        return await message.reply_text("❌ এই গ্রুপে মেনশন কমান্ড ব্যবহার করার পারমিশন নেই।")
-
-    custom_msg = message.text.replace("/all", "").strip()
-    if not custom_msg:
-        custom_msg = "গুরুত্বপূর্ণ নোটিশ! অনুগ্রহ করে একটু খেয়াল করুন।"
-        
-    status_msg = await message.reply_text("⏳ মেনশন শুরু হচ্ছে...")
-    members = await members_col.find({"chat_id": message.chat.id}).to_list(length=None)
+    user = message.from_user
     
-    if not members:
-        return await status_msg.edit_text("❌ ডেটাবেসে কোনো মেম্বার পাওয়া যায়নি!")
-    
-    mentions = [m["mention"] for m in members]
-    count = 0
-    
-    for i in range(0, len(mentions), 5):
-        batch = mentions[i:i + 5]
-        tag_text = f"{custom_msg}\n\n" + ", ".join(batch)
-        
-        try:
-            await app.send_message(message.chat.id, tag_text)
-            count += len(batch)
-        except Exception:
-            pass
-        
-        if count % 100 == 0:
-            await app.send_message(message.chat.id, "⏳ স্প্যাম প্রটেকশনের জন্য বট ৫ মিনিট রেস্ট নিচ্ছে...")
-            await asyncio.sleep(300)
-        else:
-            await asyncio.sleep(2)
-            
-    await app.send_message(message.chat.id, f"✅ মেনশন সম্পন্ন! মোট {count} জনকে ট্যাগ করা হয়েছে।")
-
-# ==========================================
-# ৭. ডাইনামিক বাটন অ্যাড এবং রিমুভ কমান্ড - শুধুমাত্র অ্যাডমিনদের জন্য
-# ==========================================
-@app.on_message(filters.command("addbtn") & filters.private & filters.user(ADMIN_IDS))
-async def add_button(client, message):
-    try:
-        data = message.text.replace("/addbtn ", "").split("|")
-        btn_name = data[0].strip()
-        btn_url = data[1].strip()
-        await buttons_col.update_one({"name": btn_name}, {"$set": {"name": btn_name, "url": btn_url}}, upsert=True)
-        await message.reply_text(f"✅ বাটন অ্যাড করা হয়েছে: {btn_name}")
-    except:
-        await message.reply_text("❌ সঠিক নিয়ম: `/addbtn গ্রুপের নাম | https://t.me/...`")
-
-@app.on_message(filters.command("delbtn") & filters.private & filters.user(ADMIN_IDS))
-async def del_button(client, message):
-    btn_name = message.text.replace("/delbtn ", "").strip()
-    result = await buttons_col.delete_one({"name": btn_name})
-    if result.deleted_count > 0:
-        await message.reply_text(f"🗑️ বাটন ডিলিট করা হয়েছে: {btn_name}")
-    else:
-        await message.reply_text("❌ বাটন পাওয়া যায়নি।")
-
-# ==========================================
-# ৮. অটো লুপ মেসেজ (১-৬ নম্বর গ্রুপে)
-# ==========================================
-async def looping_message_task():
-    while True:
-        await asyncio.sleep(3600) # ১ ঘণ্টা পরপর
-        
-        group_buttons = await get_dynamic_buttons()
-        bot_info = await app.get_me()
-        share_url = f"https://t.me/share/url?url=https://t.me/{bot_info.username}?start=unlock&text=এক্সক্লুসিভ%20ভিডিও%20দেখতে%20বট%20স্টার্ট%20করুন!"
-        group_buttons.append([InlineKeyboardButton("🔓 মিডিয়া আনলক করুন (Share)", url=share_url)])
-        loop_keyboard = InlineKeyboardMarkup(group_buttons)
-        
-        for chat_id in ACTIVE_GROUP_IDS:
+    existing_user = await users_col.find_one({"_id": user.id})
+    if not existing_user:
+        await users_col.insert_one({
+            "_id": user.id,
+            "name": user.full_name,
+            "username": user.username,
+            "joined_at": datetime.now(),
+            "is_banned": False,
+            "added_groups": 0 # গ্রুপ কাউন্টার
+        })
+        for admin_id in ADMIN_IDS:
             try:
-                config_data = await config_col.find_one({"chat_id": chat_id})
-                if config_data and config_data.get("last_loop_msg_id"):
-                    try:
-                        await app.delete_messages(chat_id, config_data["last_loop_msg_id"])
-                    except Exception:
-                        pass
-                
-                sent_msg = await app.send_animation(
-                    chat_id,
-                    animation=GIF_URL, 
-                    caption="🦋 **Queen Projapoti World** 🦋\n\nএক্সক্লুসিভ ভিডিও এবং আড্ডায় যুক্ত হতে নিচের বাটনে ক্লিক করুন!",
-                    reply_markup=loop_keyboard
-                )
-                await config_col.update_one({"chat_id": chat_id}, {"$set": {"last_loop_msg_id": sent_msg.id}}, upsert=True)
-                await asyncio.sleep(3)
-            except Exception as e:
-                print(f"Loop Error {chat_id}: {e}")
+                await bot.send_message(admin_id, f"🔔 <b>New User Alert:</b>\n👤 Name: {user.full_name}\n🆔 ID: <code>{user.id}</code>")
+            except: pass
+
+    if existing_user and existing_user.get("is_banned"): return
+
+    welcome_text = (
+        "✨ <b>Welcome To Zarifa Israt World</b> ✨\n"
+        "<i>“আপনার ভিতরে লুকিয়ে থাকা ফ্যান্টাসি এক্সপ্লোর করুন আমার সাথে”</i> 🦋\n\n"
+        "📌 <b>সার্ভিস সম্পর্কিত গুরুত্বপূর্ণ নিয়মাবলী:</b>\n\n"
+        "💙 <b>পেইড সার্ভিস:</b> আমি শুধুমাত্র পেইড সার্ভিস দেই। ফ্রি সার্ভিস বা ফালতু কথা বলতে ইনবক্সে আসবেন না। පেমেন্ট ছাড়া কোনো সার্ভিস বা ডেমো দেয়া হয় না। 💵🔓\n"
+        "💙 <b>ফেস পলিসি:</b> আমি ফেস দেখিয়ে কাজ করি না। এখানে আপনার এবং আমার গোপনীয়তা সম্পূর্ণভাবে রক্ষা করা হয়! 🟡\n"
+        "💙 <b>ভার্চুয়াল সার্ভিস:</b> আমি কোনো রিয়াল সার্ভিস দেই না, এটি শুধুমাত্র ভার্চুয়াল এনজয়মেন্ট। 😶‍🌫️😙\n\n"
+        "📩 শুধুমাত্র সিরিয়াস হলে তবেই ইনবক্স করুন, অযথা ফালতু সময় নষ্ট করবেন না।\n"
+        "⭐️ ধন্যবাদ! 🌺 🌸"
+    )
+    
+    try:
+        await bot.send_photo(chat_id=message.chat.id, photo=WELCOME_IMAGE_URL, caption=welcome_text, reply_markup=main_keyboard())
+    except Exception as e:
+        await message.answer(welcome_text, reply_markup=main_keyboard())
+
+    # পিন মেসেজ এবং গ্রুপ এড বাটন
+    free_service_text = (
+        "🎁 <b>৫ মিনিট ফ্রী সার্ভিস পেতে চান?</b>\n\n"
+        "নিচের <b>'Free Service'</b> বাটনে ক্লিক করে আমাকে ৫টি গ্রুপে অ্যাড করুন এবং কল দিন! 💖"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎁 Free Service (Add to Group)", url=f"https://t.me/{BOT_USERNAME}?startgroup=true")]
+    ])
+    
+    pin_msg = await message.answer(free_service_text, reply_markup=kb)
+    try:
+        await bot.pin_chat_message(chat_id=message.chat.id, message_id=pin_msg.message_id)
+    except: pass
+
 
 # ==========================================
-# ৯. স্টার্টআপ ডাটাবেস ইনিশিয়ালাইজেশন
+# ২. গ্রুপ ট্র্যাকিং সিস্টেম
 # ==========================================
-async def init_db():
-    count = await buttons_col.count_documents({})
-    if count == 0:
-        await buttons_col.insert_many(DEFAULT_GROUPS)
+@dp.my_chat_member(ChatMemberUpdatedFilter(IS_NOT_MEMBER >> IS_MEMBER))
+async def bot_added_to_group(event: ChatMemberUpdated):
+    chat_id = event.chat.id
+    is_admin = event.new_chat_member.status == "administrator"
+    
+    await groups_col.update_one(
+        {"_id": chat_id},
+        {"$set": {"title": event.chat.title, "is_admin": is_admin, "added_at": datetime.now()}},
+        upsert=True
+    )
 
+@dp.my_chat_member(ChatMemberUpdatedFilter(IS_MEMBER >> IS_NOT_MEMBER))
+async def bot_removed_from_group(event: ChatMemberUpdated):
+    await groups_col.delete_one({"_id": event.chat.id})
+
+@dp.my_chat_member(ChatMemberUpdatedFilter(IS_MEMBER >> ADMINISTRATOR))
+async def bot_promoted(event: ChatMemberUpdated):
+    await groups_col.update_one({"_id": event.chat.id}, {"$set": {"is_admin": True}})
+
+
+# ==========================================
+# ৩. অটোমেটিক পোস্ট লুপ (ব্যাকগ্রাউন্ড টাস্ক)
+# ==========================================
+async def auto_post_to_admin_groups():
+    text = "🔥 যারা যারা সল্প মূল্যে ভিডিও কল সার্ভিস নিবা, জলদি ইনবক্স করো। সব খুলে বসে আছি, আউট করতে মন চাচ্ছে 💦🥵"
+    while True:
+        await asyncio.sleep(1800) # 1800 সেকেন্ড = 30 মিনিট
+        admin_groups = await groups_col.find({"is_admin": True}).to_list(length=None)
+        for group in admin_groups:
+            try:
+                await bot.send_message(group["_id"], text)
+                await asyncio.sleep(1) # স্প্যাম লিমিট থেকে বাঁচতে
+            except: pass
+
+async def random_group_broadcast():
+    random_messages = [
+        "ভাইরাল ভিডিও গ্রুফের জন্য ইনbox** 🔞",
+        "👩‍❤️‍👨 **রিয়েল কাপল গ্রুফের জন্য ইনbox** 💌",
+        "✅ **ভেরিফাইড কাপল গ্রুফের জন্য ইনbox** 💯",
+        "💑 **রিয়েল কাপল ঘ্রুপে এড হতে ম্যাছেজ করো** 🚀",
+        "🎁 **ফ্রী গ্রুফ লাগলে ইনbox** 🏃‍♂️💨",
+        "💬 **কাপল আড্ডা গ্রুফে এড হতে ইনbox** ✨",
+        "ফ্রী আছো কেউ ? 👀",
+        "মিরপুরের কেউ আছো এখানে 🙋‍♀️",
+        "বনানির কেউ আছো 🌸",
+        "প্রচুর H*T হয়ে আছে ,কেউ ঠান্ডা করে দিবা 💦🔥",
+        "কি অবস্থা সবার 💖",
+        "কেউ আছো ভিডি*ও কলে কথা বলার মতো 🎥💋",
+        "লেসবিয়ান কেউ আছো 👩‍❤️‍💋‍👩"
+    ]
+    while True:
+        await asyncio.sleep(3600) # প্রতি ১ ঘন্টা পর পর র‍্যান্ডম মেসেজ (আপনার ইচ্ছেমতো সময় বদলাতে পারেন)
+        all_groups = await groups_col.find({}).to_list(length=None)
+        for group in all_groups:
+            try:
+                msg = random.choice(random_messages)
+                await bot.send_message(group["_id"], msg)
+                await asyncio.sleep(2)
+            except: pass
+
+
+# ==========================================
+# ৪. গ্রুপে অটো রিপ্লাই সিস্টেম
+# ==========================================
+@dp.message(F.chat.type.in_({"group", "supergroup"}))
+async def group_message_handler(message: types.Message):
+    if not message.text: return
+    text = message.text.lower()
+    
+    if "কোন মেয়ে আছো" in text or "মেয়ে আছো" in text:
+        await message.reply("হুম আছি তো বেবি 🙈💖")
+    elif "ফ্রী মাইন্ডের কেউ আছো" in text or "ফ্রি মাইন্ড" in text:
+        await message.reply("হুম্ 💋, বাসা কোথায় তোমার? 👀")
+
+
+# ==========================================
+# ৫. অ্যাডমিন কমান্ড ও প্যানেল
+# ==========================================
+@dp.message(Command("admin"))
+async def admin_panel(message: types.Message):
+    if message.from_user.id not in ADMIN_IDS: return
+    await message.answer("👑 <b>Welcome to Admin Dashboard</b>", reply_markup=admin_dashboard_keyboard())
+
+@dp.callback_query(F.data.startswith("admin_"))
+async def admin_callback(call: types.CallbackQuery, state: FSMContext):
+    if call.from_user.id not in ADMIN_IDS: return
+    action = call.data.split("_")[1]
+
+    if action == "stats":
+        total_users = await users_col.count_documents({})
+        total_groups = await groups_col.count_documents({})
+        await call.answer()
+        await bot.send_message(call.from_user.id, f"📊 <b>Total Users:</b> {total_users}\n👥 <b>Total Groups:</b> {total_groups}")
+
+    elif action == "broadcast":
+        await call.answer()
+        await bot.send_message(call.from_user.id, "📢 <b>Broadcast Mode:</b>\nমেসেজ পাঠান। বাতিল করতে /cancel লিখুন।")
+        await state.set_state(AdminStates.waiting_for_broadcast)
+
+    elif action == "backup":
+        await call.answer("Generating CSV...")
+        users = await users_col.find({}).to_list(length=None)
+        filename = "users_backup.csv"
+        with open(filename, mode='w', newline='', encoding='utf-8') as file:
+            writer = csv.writer(file)
+            writer.writerow(["User ID", "Name", "Username", "Joined At"])
+            for u in users:
+                writer.writerow([u["_id"], u.get("name"), u.get("username"), u.get("joined_at")])
+        doc = FSInputFile(filename)
+        await bot.send_document(call.from_user.id, doc, caption="💾 <b>Backup</b>")
+        os.remove(filename)
+
+@dp.message(AdminStates.waiting_for_broadcast)
+async def process_broadcast(message: types.Message, state: FSMContext):
+    if message.text == "/cancel":
+        await state.clear()
+        await message.answer("🚫 Cancelled.")
+        return
+    users = await users_col.find({"is_banned": False}).to_list(length=None)
+    success, fail = 0, 0
+    await message.answer("⏳ <b>Broadcasting...</b>")
+    for u in users:
+        try:
+            await bot.copy_message(chat_id=u["_id"], from_chat_id=message.from_user.id, message_id=message.message_id)
+            success += 1
+            await asyncio.sleep(0.05)
+        except: fail += 1
+    await state.clear()
+    await message.answer(f"✅ <b>Done!</b>\n✔️ {success} ❌ {fail}")
+
+
+# ==========================================
+# ৬. সাধারণ ইউজার মেসেজ এবং প্রক্সি সিস্টেম
+# ==========================================
+async def is_spamming(user_id):
+    now = time.time()
+    if user_id not in user_msg_times: user_msg_times[user_id] = []
+    user_msg_times[user_id] = [t for t in user_msg_times[user_id] if now - t <= 15]
+    user_msg_times[user_id].append(now)
+    return len(user_msg_times[user_id]) > 5
+
+@dp.message(F.text & F.chat.type == "private")
+async def user_message_handler(message: types.Message, state: FSMContext):
+    user_id = message.from_user.id
+    
+    # অ্যাডমিন প্রক্সি রিপ্লাই
+    if user_id in ADMIN_IDS and message.reply_to_message:
+        replied_msg_id = message.reply_to_message.message_id
+        msg_data = await msgs_col.find_one({"admin_msg_id": replied_msg_id, "admin_id": user_id})
+        if msg_data:
+            target_user_id = msg_data["user_id"]
+            try:
+                await bot.copy_message(chat_id=target_user_id, from_chat_id=user_id, message_id=message.message_id)
+                await message.reply("✅ <b>Sent!</b>")
+            except:
+                await message.reply("❌ <b>Failed!</b> Blocked by user.")
+            return
+
+    user = await users_col.find_one({"_id": user_id})
+    if user and user.get("is_banned"): return
+
+    if user_id not in ADMIN_IDS:
+        if await is_spamming(user_id):
+            await message.reply("⚠️ <b>Warning!</b> স্প্যাম করবেন না! 🛑")
+            return
+
+    text = message.text.lower()
+    
+    if text == "💎 our services":
+        await message.answer("🚀 <b>Our Premium Services:</b>\n1️⃣ Audio Call\n2️⃣ Video Call\n3️⃣ Sex Chat")
+        return
+    elif text == "📞 contact admin":
+        await message.answer("💬 আমাকে এখানে মেসেজ করুন, আমি রিপ্লাই দিচ্ছি। 💋")
+        return
+    elif text in ["hi", "hello", "hey"]:
+        await message.answer("💖 হ্যালো! আমি Zarifa Israt. তুমি কেমন আছো বেবি? 🦋")
+        return
+    elif text in ["kemon aso", "kemon aso?", "কেমন আছো"]:
+        await message.answer("✨ আমি অনেক ভালো আছি! তুমি কেমন আছো? 💋")
+        return
+    elif "সাইজ" in text or "size" in text:
+        await message.answer("🔥 এসব সিক্রেট জানতে পেইড সার্ভিসে আসতে হবে বেবি! ইনবক্সে মেসেজ দাও 💦🍑")
+        return
+
+    # লাইভ চ্যাট প্রক্সি (User -> Admin)
+    if user_id not in ADMIN_IDS:
+        for admin_id in ADMIN_IDS:
+            try:
+                info_msg = await bot.send_message(admin_id, f"📩 <b>From:</b> {message.from_user.full_name}\n🆔 <code>{user_id}</code>")
+                fwd_msg = await bot.forward_message(chat_id=admin_id, from_chat_id=user_id, message_id=message.message_id)
+                await msgs_col.insert_one({"admin_msg_id": fwd_msg.message_id, "admin_id": admin_id, "user_id": user_id})
+            except: pass
+
+
+# ==========================================
+# 🚀 মেইন রানার (Main Runner)
+# ==========================================
 async def main():
-    await init_db()
-    await app.start()
-    print("🤖 Queen Projapoti Bot is Running Smoothly...")
-    asyncio.create_task(looping_message_task())
-    from pyrogram import idle
-    await idle()
+    logging.basicConfig(level=logging.INFO)
+    
+    Thread(target=run_server, daemon=True).start()
+    asyncio.create_task(keep_awake())
+    
+    # অটো পোস্ট লুপ চালু করা
+    asyncio.create_task(auto_post_to_admin_groups())
+    asyncio.create_task(random_group_broadcast())
+    
+    print("🤖 Bot is starting...")
+    try:
+        await bot.delete_webhook(drop_pending_updates=True)
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    except TelegramConflictError:
+        logging.error("❌ Conflict Error!")
 
 if __name__ == "__main__":
-    app.run(main())
+    asyncio.run(main())
